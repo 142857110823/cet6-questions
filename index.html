@@ -10,6 +10,7 @@
   --accent:#16457a; --accent-soft:#eaf1f9; --radius:10px;
 }
 *{box-sizing:border-box}
+[hidden]{display:none!important}
 html{scroll-behavior:smooth}
 body{margin:0;background:var(--bg);color:var(--ink);
   font-family:"Segoe UI","PingFang SC","Microsoft YaHei",-apple-system,BlinkMacSystemFont,sans-serif;
@@ -66,6 +67,10 @@ main{max-width:1120px;margin:0 auto;padding:16px 24px 90px}
 .card-body{padding:6px 22px 20px}
 .dirs{font-size:12.5px;color:#737b86;line-height:1.65;font-style:italic;border-left:2px solid #e6e4de;
   padding:2px 0 2px 10px;margin:12px 0 14px}
+.card.no-dirs .dirs{display:none}
+.dirs-toggle{border:1px solid var(--line);background:#fff;border-radius:6px;padding:3px 9px;font-size:11.5px;
+  color:#5a616b;cursor:pointer;font-weight:600;font-family:inherit}
+.dirs-toggle:hover{color:var(--accent);border-color:#b9c8da}
 .article p,.psg p{margin:12px 0;text-align:justify;text-justify:inter-word}
 .blk{font-family:Georgia,"Times New Roman","Songti SC",serif;font-size:16px;line-height:1.85}
 .zh .blk,.zh.blk{font-family:"Songti SC","STSong","SimSun",Georgia,serif;font-size:16.5px;line-height:2}
@@ -194,7 +199,7 @@ mark.hl:hover{box-shadow:0 0 0 1.5px rgba(22,69,122,.45)}
 <main>
   <div class="statusline">
     <span id="statusText"></span>
-    <div class="mini-actions"><button id="btnExpand">全部折叠</button></div>
+    <div class="mini-actions"><button id="btnDirsAll">隐藏全部说明</button><button id="btnExpand">全部折叠</button></div>
   </div>
   <div id="cards"></div>
   <div id="empty" class="empty" hidden>没有匹配的套题，换个关键词或切换年份试试。</div>
@@ -243,6 +248,9 @@ const SEC_NAME={writing:'写作',cloze:'选词填空',matching:'长篇阅读',re
 const SECTIONS=[['writing','写作'],['cloze','选词填空'],['matching','长篇阅读'],['reading','仔细阅读'],['translation','翻译']];
 const byId={}; DATA.forEach(d=>byId[d.id]=d);
 let anno={}; try{anno=JSON.parse(localStorage.getItem(KEY)||'{}')}catch(e){anno={}}
+const DKEY='cet6_dirs_hidden';
+let dirsHidden={}; try{dirsHidden=JSON.parse(localStorage.getItem(DKEY)||'{}')}catch(e){dirsHidden={}}
+function saveDirs(){localStorage.setItem(DKEY,JSON.stringify(dirsHidden))}
 let state={tab:localStorage.getItem('cet6_tab')||'writing',year:'all',q:''};
 const $=s=>document.querySelector(s);
 const cardsEl=$('#cards');
@@ -345,21 +353,37 @@ function render(){
   cardsEl.innerHTML='';
   list.forEach(d=>{
     const card=document.createElement('article');
-    card.className='card'; card.dataset.set=d.id; card.dataset.year=d.year;
+    const dk=d.id+'|'+sec;
+    card.className='card'+(dirsHidden[dk]?' no-dirs':''); card.dataset.set=d.id; card.dataset.year=d.year;
     card.innerHTML='<div class="card-head"><div class="ch-left"><span class="set-name">'+label(d)+'</span>'+
       '<span class="set-chip">'+SEC_NAME[sec]+'</span></div>'+
-      '<div class="ch-right"><span class="cnt">'+(sec==='reading'?'2 篇 · 10 题':sec==='cloze'?'1 篇 · 10 空':sec==='matching'?'1 篇 · 10 句':sec==='writing'?'1 题':'1 段')+'</span>'+
+      '<div class="ch-right"><button class="dirs-toggle">'+(dirsHidden[dk]?'显示说明':'隐藏说明')+'</button>'+
+      '<span class="cnt">'+(sec==='reading'?'2 篇 · 10 题':sec==='cloze'?'1 篇 · 10 空':sec==='matching'?'1 篇 · 10 句':sec==='writing'?'1 题':'1 段')+'</span>'+
       '<button class="tg" aria-label="折叠">−</button></div></div>'+
       '<div class="card-body">'+cardHTML(d,sec)+'</div>';
     card.querySelector('.card-head').addEventListener('click',()=>{
       card.classList.toggle('collapsed');
       card.querySelector('.tg').textContent=card.classList.contains('collapsed')?'+':'−';
     });
+    card.querySelector('.dirs-toggle').addEventListener('click',e=>{
+      e.stopPropagation();
+      if(dirsHidden[dk])delete dirsHidden[dk]; else dirsHidden[dk]=1;
+      saveDirs();
+      card.classList.toggle('no-dirs',!!dirsHidden[dk]);
+      e.currentTarget.textContent=dirsHidden[dk]?'显示说明':'隐藏说明';
+      updateDirsAllLabel();
+    });
     cardsEl.appendChild(card);
   });
   applyMarks(cardsEl);
   updateStatus();
+  updateDirsAllLabel();
   applySearch();
+}
+function updateDirsAllLabel(){
+  const cards=[...cardsEl.querySelectorAll('.card')];
+  const anyShown=cards.some(c=>!c.classList.contains('no-dirs'));
+  const b=$('#btnDirsAll'); if(b)b.textContent=anyShown?'隐藏全部说明':'显示全部说明';
 }
 
 function updateStatus(){
@@ -611,12 +635,24 @@ drawer.querySelector('.dw-foot button').addEventListener('click',()=>{
   }
 });
 $('#search').addEventListener('input',e=>{state.q=e.target.value.trim().toLowerCase();applySearch()});
+$('#btnDirsAll').addEventListener('click',()=>{
+  const cards=[...cardsEl.querySelectorAll('.card')];
+  const anyShown=cards.some(c=>!c.classList.contains('no-dirs'));
+  cards.forEach(c=>{
+    const k=c.dataset.set+'|'+state.tab;
+    if(anyShown){dirsHidden[k]=1}else{delete dirsHidden[k]}
+    c.classList.toggle('no-dirs',anyShown);
+    const b=c.querySelector('.dirs-toggle'); if(b)b.textContent=anyShown?'显示说明':'隐藏说明';
+  });
+  saveDirs(); updateDirsAllLabel();
+});
 $('#btnExpand').addEventListener('click',()=>{
   const cards=cardsEl.querySelectorAll('.card');
   const anyOpen=[...cards].some(c=>!c.classList.contains('collapsed'));
   cards.forEach(c=>{c.classList.toggle('collapsed',anyOpen);c.querySelector('.tg').textContent=anyOpen?'+':'−'});
   $('#btnExpand').textContent=anyOpen?'全部展开':'全部折叠';
 });
+window.addEventListener('scroll',()=>{ if(!selbar.hidden) hideSelbar(); },{passive:true});
 document.addEventListener('keydown',e=>{
   if(e.key==='Escape'){hideSelbar();markpop.classList.remove('open');drawer.classList.remove('open')}
 });
