@@ -108,6 +108,9 @@ mark.hl.g{background:#b9e8b4}
 mark.hl.b{background:#b3d9f7}
 mark.hl.p{background:#f7bfd1}
 mark.hl[data-note="1"]{border-bottom:2px dotted rgba(22,69,122,.6)}
+mark.hl:hover{box-shadow:0 0 0 1.5px rgba(22,69,122,.45)}
+.selbar .tbtn.danger{background:rgba(220,90,80,.28)}
+.selbar .tbtn.danger:hover{background:rgba(220,90,80,.42)}
 .flash{animation:flashbg 1.4s ease}
 @keyframes flashbg{0%{background:#fff3b0}100%{background:transparent}}
 .selbar{position:fixed;z-index:120;background:#1f2833;color:#fff;border-radius:10px;padding:6px;
@@ -145,7 +148,10 @@ mark.hl[data-note="1"]{border-bottom:2px dotted rgba(22,69,122,.6)}
 .dw-head h3{margin:0;font-size:15px}
 .dw-head .x{border:0;background:transparent;font-size:20px;color:#8b93a0;cursor:pointer;line-height:1}
 .dw-list{flex:1;overflow:auto;padding:12px 14px}
-.dw-item{border-left:4px solid #ffe98a;background:#fbfaf7;border-radius:8px;padding:9px 11px;margin-bottom:9px;cursor:pointer}
+.dw-item{border-left:4px solid #ffe98a;background:#fbfaf7;border-radius:8px;padding:9px 30px 9px 11px;margin-bottom:9px;cursor:pointer;position:relative}
+.dw-x{position:absolute;right:5px;top:5px;border:0;background:transparent;color:#b4433f;font-size:15px;
+  line-height:1;padding:3px 5px;border-radius:5px;cursor:pointer;font-family:inherit}
+.dw-x:hover{background:#f3e2e0}
 .dw-item:hover{background:#f5f3ee}
 .dw-meta{font-size:11px;color:var(--muted);margin-bottom:3px;display:flex;gap:6px;flex-wrap:wrap}
 .dw-quote{font-size:12.5px;line-height:1.55;color:#3c434d}
@@ -200,6 +206,7 @@ mark.hl[data-note="1"]{border-bottom:2px dotted rgba(22,69,122,.6)}
   <span class="dot b" data-c="b" title="蓝色高亮"></span>
   <span class="dot p" data-c="p" title="粉色高亮"></span>
   <button class="tbtn" id="btnNoteSel">注释</button>
+  <button class="tbtn" id="btnClearSel" hidden>清除高亮</button>
   <button class="tbtn" id="btnCancelSel">取消</button>
   <div class="noterow">
     <textarea placeholder="写点注释，然后点上方任意颜色保存…"></textarea>
@@ -389,6 +396,7 @@ function wrapRange(block,rec){
     r.setStart(t.node,t.s);r.setEnd(t.node,t.e);
     const m=document.createElement('mark');
     m.className='hl '+rec.color; m.dataset.id=rec.id;
+    m.title='点击可编辑颜色 / 添加注释 / 删除高亮';
     if(rec.note) m.dataset.note='1';
     r.surroundContents(m);
   }
@@ -449,12 +457,16 @@ document.addEventListener('mouseup',e=>{
     const off=selectionOffsets(sBlk,range);
     if(off.end<=off.start){hideSelbar();return}
     selState={block:sBlk,bid:sBlk.dataset.bid,start:off.start,end:off.end,quote:sel.toString()};
+    const hasHl=(anno[selState.bid]||[]).some(r=>r.start<selState.end&&r.end>selState.start);
+    const btnClear=$('#btnClearSel');
+    btnClear.hidden=!hasHl; btnClear.classList.toggle('danger',hasHl);
     showSelbar(range.getBoundingClientRect());
     selbar.querySelector('textarea').value='';
   },12);
 });
 document.addEventListener('mousedown',e=>{
-  const inBar=e.target.closest('#selbar,#markpop');
+  if(e.target instanceof Element && !e.target.closest('#selbar')) hideSelbar();
+  const inBar=e.target.closest?e.target.closest('#selbar,#markpop'):null;
   if(!inBar)return;
   if(e.target.closest('textarea,input'))return;
   e.preventDefault();
@@ -470,6 +482,16 @@ $('#btnNoteSel').addEventListener('click',()=>{
   selbar.querySelector('textarea').focus();
 });
 $('#btnCancelSel').addEventListener('click',()=>{hideSelbar();window.getSelection().removeAllRanges()});
+$('#btnClearSel').addEventListener('click',()=>{
+  if(!selState)return;
+  const list=anno[selState.bid]||[];
+  const keep=list.filter(r=>r.end<=selState.start||r.start>=selState.end);
+  if(keep.length===list.length){toast('该选区没有高亮');return}
+  if(keep.length){anno[selState.bid]=keep}else{delete anno[selState.bid]}
+  save(); refreshBlock(selState.block);
+  hideSelbar(); window.getSelection().removeAllRanges();
+  updateStatus(); renderDrawer(); toast('已清除高亮');
+});
 function addAnno(color,note){
   if(!selState)return;
   const rec={id:'a'+Date.now()+Math.random().toString(36).slice(2,6),start:selState.start,end:selState.end,
@@ -479,12 +501,13 @@ function addAnno(color,note){
   refreshBlock(selState.block);
   hideSelbar(); window.getSelection().removeAllRanges();
   updateStatus(); renderDrawer();
-  toast(note?'已高亮并添加注释':'已高亮');
+  toast(note?'已高亮并添加注释':(totalAnno()===1?'已高亮：点击高亮文字可改色或删除':'已高亮'));
 }
 
 /* ---------- mark popover ---------- */
 const markpop=$('#markpop');
 function openMarkPop(markEl){
+  hideSelbar();
   const blk=markEl.closest('.blk');
   const bidv=blk.dataset.bid;
   const rec=(anno[bidv]||[]).find(r=>r.id===markEl.dataset.id);
@@ -514,7 +537,9 @@ markpop.querySelector('.save').addEventListener('click',()=>{
 });
 markpop.querySelector('.del').addEventListener('click',()=>{
   if(!popCtx)return;
-  anno[popCtx.blk.dataset.bid]=(anno[popCtx.blk.dataset.bid]||[]).filter(r=>r.id!==popCtx.rec.id);
+  const b=popCtx.blk.dataset.bid;
+  const keep=(anno[b]||[]).filter(r=>r.id!==popCtx.rec.id);
+  if(keep.length){anno[b]=keep}else{delete anno[b]}
   save(); refreshBlock(popCtx.blk); markpop.classList.remove('open');
   updateStatus(); renderDrawer(); toast('已删除高亮');
 });
@@ -535,16 +560,29 @@ function renderDrawer(){
   list.sort((a,b)=>b.r.ts-a.r.ts);
   const box=drawer.querySelector('.dw-list');
   drawer.querySelector('.dw-head h3').textContent='标注记录（'+list.length+'）';
-  if(!list.length){box.innerHTML='<div class="dw-empty">还没有标注<br>在正文中选中文字即可高亮，<br>点击高亮条可写注释。</div>';return}
+  if(!list.length){box.innerHTML='<div class="dw-empty">还没有标注<br>在正文中选中文字即可高亮，<br>再次选中高亮文字可清除，点击高亮条可编辑注释。</div>';return}
   box.innerHTML=list.map(({bid:b,r})=>{
     const [sid,sec]=b.split('|'); const d=byId[sid]||{year:'',month:'',set_no:''};
     return '<div class="dw-item" data-bid="'+esc(b)+'" data-rid="'+r.id+'" style="border-left-color:'+colorHex(r.color)+'">'+
+      '<button class="dw-x" title="删除该高亮">×</button>'+
       '<div class="dw-meta"><span>'+esc(label(d))+'</span><span>·</span><span>'+esc(SEC_NAME[sec]||'')+'</span></div>'+
       '<div class="dw-quote">'+esc(r.quote||'')+'</div>'+
       (r.note?'<div class="dw-note">'+esc(r.note)+'</div>':'')+'</div>';
   }).join('');
   box.querySelectorAll('.dw-item').forEach(it=>{
     it.addEventListener('click',()=>gotoMark(it.dataset.bid,it.dataset.rid));
+  });
+  box.querySelectorAll('.dw-x').forEach(btn=>{
+    btn.addEventListener('click',e=>{
+      e.stopPropagation();
+      const it=btn.closest('.dw-item'), b=it.dataset.bid, rid=it.dataset.rid;
+      const keep=(anno[b]||[]).filter(r=>r.id!==rid);
+      if(keep.length){anno[b]=keep}else{delete anno[b]}
+      save();
+      const blk=cardsEl.querySelector('.blk[data-bid="'+CSS.escape(b)+'"]');
+      if(blk)refreshBlock(blk);
+      updateStatus(); renderDrawer(); toast('已删除高亮');
+    });
   });
 }
 function colorHex(c){return {y:'#ffe98a',g:'#b9e8b4',b:'#b3d9f7',p:'#f7bfd1'}[c]||'#ffe98a'}
